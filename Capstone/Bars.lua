@@ -119,10 +119,23 @@ local function Create()
 	if ok and backdrop then
 		bar.backdrop = backdrop
 	end
-	bar:SetScript("OnMouseUp", function(self)
+	bar:SetScript("OnMouseDown", function(self)
 		B.Report(self)
 	end)
+	if bar.SetMouseClickEnabled and bar.SetMouseMotionEnabled then
+		bar:SetMouseMotionEnabled(true)
+	end
 	return bar
+end
+
+-- Motion stays enabled so the bar already holds mouse focus when a modifier is
+-- pressed; only clicks are toggled, so plain clicks still reach the world.
+local function SetClickable(bar, on)
+	if bar.SetMouseClickEnabled and bar.SetMouseMotionEnabled then
+		bar:SetMouseClickEnabled(on)
+	else
+		bar:EnableMouse(on)
+	end
 end
 
 local function Style(bar)
@@ -179,7 +192,7 @@ local function Style(bar)
 	bar.label:SetShown(p.text)
 	bar.label:SetText(bar.text)
 	ApplyBorder(bar)
-	bar:EnableMouse(modifierHeld)
+	SetClickable(bar, modifierHeld)
 end
 
 local reported = false
@@ -414,7 +427,10 @@ function B.Report(bar)
 		msg = string.format("%s: %s", bar.text, FormatTime(Remaining(bar)))
 	end
 	local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-	pcall(send, msg, channel)
+	local ok, err = pcall(send, msg, channel)
+	if not ok then
+		print("|cffffd100Capstone:|r couldn't post the timer: " .. tostring(err))
+	end
 end
 
 local function UpdateMouse()
@@ -425,7 +441,7 @@ local function UpdateMouse()
 	end
 	modifierHeld = held
 	for _, bar in pairs(active) do
-		bar:EnableMouse(held)
+		SetClickable(bar, held)
 	end
 end
 
