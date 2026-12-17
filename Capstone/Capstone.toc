@@ -1,0 +1,25 @@
+## Interface: 16001
+## Title: Capstone
+## Notes: Battleground timers and reputation tracking to Exalted for WoW Forever.
+## Author: ungkevin97
+## Version: 1.0.0
+## IconTexture: Interface\AddOns\Capstone\Capstone
+## SavedVariables: CapstoneSettings
+## SavedVariablesPerCharacter: CapstoneCharDB
+## LoadSavedVariablesFirst: 1
+## AddonCompartmentFunc: Capstone_OnCompartmentClick
+## X-Category: Battlegrounds/PvP
+
+embeds.xml
+Core.lua
+Bars.lua
+Captures.lua
+Score.lua
+Warsong.lua
+Alterac.lua
+Queue.lua
+Overlay.lua
+Reputation.lua
+History.lua
+Options.lua
+Minimap.lua
