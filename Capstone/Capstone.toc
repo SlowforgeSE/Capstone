@@ -2,7 +2,7 @@
 ## Title: Capstone
 ## Notes: Battleground timers and reputation tracking to Exalted for WoW Forever.
 ## Author: ungkevin97
-## Version: 1.0.1
+## Version: 1.0.2
 ## IconTexture: Interface\AddOns\Capstone\Capstone
 ## SavedVariables: CapstoneSettings
 ## SavedVariablesPerCharacter: CapstoneCharDB
