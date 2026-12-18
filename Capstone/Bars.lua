@@ -1,4 +1,4 @@
-local _, ns = ...
+local addonName, ns = ...
 local frame = ns.frame
 local db = ns.db
 local LSM = LibStub("LibSharedMedia-3.0")
@@ -9,7 +9,6 @@ ns.bars = B
 local active = {}
 local pool = {}
 local driver = CreateFrame("Frame")
-local modifierHeld = false
 
 local POI_ICONS = 136441
 
@@ -102,7 +101,9 @@ local function ApplyBorder(bar)
 end
 
 local function Create()
-	local bar = CreateFrame("Frame", nil, frame)
+	-- A Button, so clicks arrive through OnClick, which the game counts as a
+	-- hardware event; SendChatMessage needs one for Say in the open world.
+	local bar = CreateFrame("Button", nil, frame)
 	bar.box = CreateFrame("Frame", nil, bar)
 	bar.bg = bar.box:CreateTexture(nil, "BACKGROUND")
 	bar.bg:SetAllPoints()
@@ -119,23 +120,20 @@ local function Create()
 	if ok and backdrop then
 		bar.backdrop = backdrop
 	end
-	bar:SetScript("OnMouseDown", function(self)
+	-- Always clickable: toggling mouse on a modifier press doesn't take effect
+	-- until the cursor moves, so modifier-clicks were falling through.
+	bar:EnableMouse(true)
+	bar:RegisterForClicks("AnyUp")
+	bar:SetScript("OnClick", function(self)
 		B.Report(self)
 	end)
-	if bar.SetMouseClickEnabled and bar.SetMouseMotionEnabled then
-		bar:SetMouseMotionEnabled(true)
-	end
+	bar:SetScript("OnEnter", function(self)
+		B.ShowTooltip(self)
+	end)
+	bar:SetScript("OnLeave", function()
+		GameTooltip:Hide()
+	end)
 	return bar
-end
-
--- Motion stays enabled so the bar already holds mouse focus when a modifier is
--- pressed; only clicks are toggled, so plain clicks still reach the world.
-local function SetClickable(bar, on)
-	if bar.SetMouseClickEnabled and bar.SetMouseMotionEnabled then
-		bar:SetMouseClickEnabled(on)
-	else
-		bar:EnableMouse(on)
-	end
 end
 
 local function Style(bar)
@@ -192,7 +190,6 @@ local function Style(bar)
 	bar.label:SetShown(p.text)
 	bar.label:SetText(bar.text)
 	ApplyBorder(bar)
-	SetClickable(bar, modifierHeld)
 end
 
 local reported = false
@@ -399,6 +396,32 @@ function B.ToggleTest()
 end
 
 local CHANNEL_OK = { SAY = true, INSTANCE_CHAT = true, RAID = true, PARTY = true }
+local BLOCKED_REASONS = {
+	INSTANCE_CHAT = "you aren't in an instance group",
+	RAID = "you aren't in a raid",
+	PARTY = "you aren't in a party",
+}
+
+local function InInstanceGroup()
+	if not IsInGroup then
+		return false
+	end
+	local ok, res = pcall(IsInGroup, LE_PARTY_CATEGORY_INSTANCE or 2)
+	return ok and res or false
+end
+
+-- Group channels drop the message silently when you're not in that group, so
+-- check first and say why instead of doing nothing.
+local function CanUse(channel)
+	if channel == "INSTANCE_CHAT" then
+		return InInstanceGroup()
+	elseif channel == "RAID" then
+		return IsInRaid and IsInRaid() or false
+	elseif channel == "PARTY" then
+		return (IsInGroup and IsInGroup()) or InInstanceGroup()
+	end
+	return true
+end
 
 local function ClickChannel()
 	local p = db.profile
@@ -411,13 +434,71 @@ local function ClickChannel()
 	end
 end
 
+local CHANNEL_LABELS = { SAY = "Say", INSTANCE_CHAT = "Instance chat", RAID = "Raid", PARTY = "Party" }
+local CHANNEL_SLASH = { SAY = "/s ", INSTANCE_CHAT = "/i ", RAID = "/raid ", PARTY = "/p " }
+
+-- Since 12.0 the game blocks addon chat messages during its chat-messaging
+-- lockdown (instanced content such as battlegrounds), even on a click.
+local function InLockdown()
+	local f = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+	if not f then
+		return false
+	end
+	local ok, res = pcall(f)
+	return ok and res and true or false
+end
+
+-- A message the player sends themselves isn't blocked, so put it in the chat
+-- box ready for Enter.
+local hinted = false
+local function Prefill(msg, channel)
+	local open = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
+	if not open or not pcall(open, CHANNEL_SLASH[channel] .. msg) then
+		print("|cffffd100Capstone:|r the game blocks addons from posting to chat here.")
+		return
+	end
+	if not hinted then
+		hinted = true
+		print("|cffffd100Capstone:|r the game blocks addons from posting to chat here, so the timer is in your chat box: press Enter to send it.")
+	end
+end
+
+-- ADDON_ACTION_BLOCKED fires synchronously inside the blocked call, so a flag
+-- set here tells Report its send didn't go through.
+local sendBlocked = false
+local blockWatch = CreateFrame("Frame")
+blockWatch:RegisterEvent("ADDON_ACTION_BLOCKED")
+blockWatch:SetScript("OnEvent", function(_, _, addon)
+	if addon == addonName then
+		sendBlocked = true
+	end
+end)
+
+function B.ShowTooltip(bar)
+	local p = db.profile
+	GameTooltip:SetOwner(bar, "ANCHOR_RIGHT")
+	GameTooltip:AddLine(bar.text or "Capstone")
+	local any = false
+	for _, m in ipairs({ { "barOnShift", "Shift" }, { "barOnControl", "Ctrl" }, { "barOnAlt", "Alt" } }) do
+		local label = CHANNEL_LABELS[p[m[1]]]
+		if label then
+			GameTooltip:AddLine(m[2] .. "-click: post to " .. label, 1, 1, 1)
+			any = true
+		end
+	end
+	if not any then
+		GameTooltip:AddLine("Set up click-to-post in the options.", 0.6, 0.6, 0.6)
+	end
+	GameTooltip:Show()
+end
+
 function B.Report(bar)
 	local channel = ClickChannel()
 	if not CHANNEL_OK[channel] then
 		return
 	end
-	if InCombatLockdown() then
-		print("|cffffd100Capstone:|r timers can't be posted to chat in combat.")
+	if not CanUse(channel) then
+		print("|cffffd100Capstone:|r can't post the timer: " .. BLOCKED_REASONS[channel] .. ".")
 		return
 	end
 	local msg
@@ -426,24 +507,18 @@ function B.Report(bar)
 	else
 		msg = string.format("%s: %s", bar.text, FormatTime(Remaining(bar)))
 	end
+	if InLockdown() or InCombatLockdown() then
+		Prefill(msg, channel)
+		return
+	end
 	local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+	sendBlocked = false
 	local ok, err = pcall(send, msg, channel)
-	if not ok then
+	if sendBlocked then
+		-- Blocked without the lockdown flag set (or the flag isn't available):
+		-- hand it to the player instead.
+		Prefill(msg, channel)
+	elseif not ok then
 		print("|cffffd100Capstone:|r couldn't post the timer: " .. tostring(err))
 	end
 end
-
-local function UpdateMouse()
-	local channel = ClickChannel()
-	local held = CHANNEL_OK[channel] and true or false
-	if held == modifierHeld then
-		return
-	end
-	modifierHeld = held
-	for _, bar in pairs(active) do
-		SetClickable(bar, held)
-	end
-end
-
-driver:RegisterEvent("MODIFIER_STATE_CHANGED")
-driver:SetScript("OnEvent", UpdateMouse)
