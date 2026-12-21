@@ -103,13 +103,14 @@ local function Build()
 	f:SetSize(width, 440)
 	f:SetPoint("CENTER")
 	f:SetFrameStrata("DIALOG")
+	f:SetToplevel(true)
 	f:SetMovable(true)
 	f:SetClampedToScreen(true)
 	f:EnableMouse(true)
 	f:RegisterForDrag("LeftButton")
 	f:SetScript("OnDragStart", f.StartMoving)
 	f:SetScript("OnDragStop", f.StopMovingOrSizing)
-	Backdrop(f, 14, 0, 0, 0, 0.85, 0.85, 0.85, 0.85, 1)
+	Backdrop(f, 14, 0.04, 0.04, 0.05, 0.97, 0.85, 0.85, 0.85, 1)
 	tinsert(UISpecialFrames, "CapstoneHistoryFrame")
 
 	local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -220,6 +221,7 @@ function frame.ToggleHistory(key)
 		win:Hide()
 	else
 		win:Show()
+		win:Raise()
 		Refresh()
 	end
 end
